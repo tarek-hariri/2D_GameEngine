@@ -72,23 +72,23 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
+    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2_ttf-2.22.0\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
     <LibraryPath>C:\SDL2_image-2.8.1\lib\x64;$(LibraryPath)</LibraryPath>
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
+    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2_ttf-2.22.0\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
     <LibraryPath>C:\SDL2_image-2.8.1\lib\x64;$(LibraryPath)</LibraryPath>
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
+    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2_ttf-2.22.0\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
     <LibraryPath>C:\SDL2_image-2.8.1\lib\x64;$(LibraryPath)</LibraryPath>
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
     <LinkIncremental>true</LinkIncremental>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
+    <IncludePath>C:\asio-1.18.0\include;C:\SDL2_image-2.8.1\include;C:\SDL2_ttf-2.22.0\include;C:\SDL2-2.28.5\include;$(VC_IncludePath);$(WindowsSDK_IncludePath)</IncludePath>
     <LibraryPath>C:\SDL2_image-2.8.1\lib\x64;$(LibraryPath)</LibraryPath>
     <CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir>
     <LinkIncremental>true</LinkIncremental>
@@ -105,9 +105,15 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;C:\SDL2_ttf-2.22.0\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib;SDL2_ttf.lib</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+exit /b 0</Command>
+      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
@@ -125,9 +131,15 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;C:\SDL2_ttf-2.22.0\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib;SDL2_ttf.lib</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+exit /b 0</Command>
+      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -141,9 +153,15 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;C:\SDL2_ttf-2.22.0\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib;SDL2_ttf.lib</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+exit /b 0</Command>
+      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -161,12 +179,19 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\SDL2-2.28.5\lib\x64;C:\SDL2_ttf-2.22.0\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>SDL2.lib;SDL2main.lib;SDL2_image.lib;SDL2_ttf.lib</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+exit /b 0</Command>
+      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="AnimationSet.cpp" />
+    <ClCompile Include="BattleScreen.cpp" />
     <ClCompile Include="EncounterTile.cpp" />
     <ClCompile Include="Game.cpp" />
     <ClCompile Include="GameObject.cpp" />
@@ -174,21 +199,25 @@
     <ClCompile Include="PerlinNoiseGenerator.cpp" />
     <ClCompile Include="Player.cpp" />
     <ClCompile Include="TileMap.cpp" />
+    <ClCompile Include="TextRenderer.cpp" />
     <ClCompile Include="TextureManager.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AnimationSet.h" />
+    <ClInclude Include="BattleScreen.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="DIRECTION.h" />
     <ClInclude Include="EncounterTile.h" />
     <ClInclude Include="Game.h" />
     <ClInclude Include="GameObject.h" />
+    <ClInclude Include="Json.h" />
     <ClInclude Include="PerlinNoise.hpp" />
     <ClInclude Include="PerlinNoiseGenerator.h" />
     <ClInclude Include="Player.h" />
     <ClInclude Include="Settings.h" />
     <ClInclude Include="TileMap.h" />
     <ClInclude Include="TERRAIN.h" />
+    <ClInclude Include="TextRenderer.h" />
     <ClInclude Include="TextureManager.h" />
     <ClInclude Include="Tile.h" />
   </ItemGroup>

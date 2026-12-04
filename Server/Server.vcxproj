@@ -24,6 +24,8 @@
     <ProjectGuid>{f234e8f5-6ca9-48e2-928d-4885554296b2}</ProjectGuid>
     <RootNamespace>Server</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <!-- Use the 64-bit compiler/linker: the 32-bit lld-link runs out of address space on the 2 GB v8_monolith.lib. -->
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
@@ -142,6 +144,10 @@
       <AdditionalDependencies>v8_monolith.lib;v8_libbase.lib;v8_libplatform.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>C:\v8\v8\out.gn\x64.release\obj;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"</Command>
+      <Message>Copy V8's ICU data (icudtl.dat) next to Server.exe</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -163,6 +169,10 @@
       <AdditionalDependencies>v8_monolith.lib;v8_libbase.lib;v8_libplatform.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>C:\v8\v8\out.gn\x64.release\obj;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"</Command>
+      <Message>Copy V8's ICU data (icudtl.dat) next to Server.exe</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="BattleRegistry.h" />
@@ -171,6 +181,7 @@
     <ClInclude Include="olcPGEX_Network.h" />
     <ClInclude Include="Pokemon.h" />
     <ClInclude Include="PokemonServer.h" />
+    <ClInclude Include="SampleTeams.h" />
     <ClInclude Include="ShowdownService.h" />
   </ItemGroup>
   <ItemGroup>

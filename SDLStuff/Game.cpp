@@ -3,6 +3,12 @@
 #include "Player.h"
 #include "TextureManager.h"
 
+#include <climits>
+#include <cstdlib>
+
+// How close (in tiles) another player must be for B to challenge them.
+constexpr int BATTLE_RANGE = 3;
+
 
 TileMap* tileMap;
 SDL_Renderer* Game::renderer = nullptr;
@@ -24,6 +30,10 @@ bool Game::init(const char* title, int xpos, int ypos, int width, int height, bo
 
 	if (!(SDL_Init(SDL_INIT_EVERYTHING) == 0))
 		return false;
+	if (TTF_Init() != 0) {
+		std::cout << "SDL_ttf failed to start: " << TTF_GetError() << std::endl;
+		return false;
+	}
 
 	std::cout << "Subsystems Initialized" << std::endl;
 	window = SDL_CreateWindow(title, xpos, ypos, width, height, flags);
@@ -64,6 +74,39 @@ bool Game::Connect(){
 	return false;
 }
 
+void Game::RequestBattle() {
+	if (battleID != 0) {
+		std::cout << "You're already in battle " << battleID << "\n";
+		return;
+	}
+
+	// Find the nearest other player.
+	const int x = players[nPlayerID]->getX();
+	const int y = players[nPlayerID]->getY();
+	uint32_t nearestID = 0;
+	int nearestDistance = INT_MAX;
+	for (auto& [id, player] : players) {
+		if (id == nPlayerID) continue;
+		const int distance = std::abs(player->getX() - x) + std::abs(player->getY() - y);
+		if (distance < nearestDistance) {
+			nearestDistance = distance;
+			nearestID = id;
+		}
+	}
+	if (nearestDistance > BATTLE_RANGE) {
+		std::cout << "Nobody to battle: walk within " << BATTLE_RANGE << " tiles of another player and press B\n";
+		return;
+	}
+
+	// The server checks the request, picks teams and answers with Server_InitializedBattle (to both of us)
+	// or Server_BattleRejected.
+	olc::net::message<GameMsg> msg;
+	msg.header.id = GameMsg::Client_BeginBattle;
+	msg << nearestID;
+	client.Send(msg);
+	std::cout << "Challenging player " << nearestID << " to a battle...\n";
+}
+
 void Game::HandleEvents() {
 
 	// Maybe you'll want to allow some inputs while connecting in the future -- do that here
@@ -74,11 +117,21 @@ void Game::HandleEvents() {
 	const Uint8* keystates = SDL_GetKeyboardState(NULL);
 
 	while (SDL_PollEvent(&event)) {
-		switch (event.type) {
-		case SDL_QUIT:
+		if (event.type == SDL_QUIT) {
 			isRunning = false;
-			break;
 		}
+		else if (battleScreen) {
+			battleScreen->HandleEvent(event); // the battle window gets all input while it's open
+		}
+		else if (event.type == SDL_KEYDOWN && event.key.keysym.scancode == SDL_SCANCODE_B && !event.key.repeat) {
+			RequestBattle();
+		}
+	}
+
+	// In battle: no walking or interacting with the world.
+	if (battleScreen) {
+		queuedMovements.erase(nPlayerID);
+		return;
 	}
 
 	bool moving = false;
@@ -202,9 +255,45 @@ void Game::Update(float deltaTime) {
 				if (!test) {
 					queuedMovements.insert_or_assign(desc.nUniqueID, desc);
 				}
+				break;
 			}
 			case(GameMsg::Server_InitializedBattle): {
-
+				sBattleInfo info;
+				msg >> info;
+				battleID = info.battleID;
+				battleSide = info.side;
+				battleOpponentID = info.opponentID;
+				std::cout << "=== Battle " << battleID << " started against player " << battleOpponentID
+				          << " (you are p" << int(battleSide) << ") ===\n";
+				// Open the battle window; whatever the player picks in it goes to the server as Client_MakeMove.
+				battleScreen = std::make_unique<BattleScreen>(renderer, battleID, battleSide, [this](const std::string& choice) {
+					olc::net::message<GameMsg> choiceMsg;
+					choiceMsg.header.id = GameMsg::Client_MakeMove;
+					PushString(choiceMsg, choice);
+					client.Send(choiceMsg);
+				});
+				break;
+			}
+			case(GameMsg::Server_BattleMessage): {
+				// Showdown protocol lines meant for us: the battle log (|move|, |-damage|, ...) and our
+				// |request| (the JSON of what we can do this turn).
+				std::string text = PopString(msg);
+				int32_t id = 0;
+				msg >> id;
+				if (battleScreen && battleScreen->ID() == id) battleScreen->ReceiveProtocol(text);
+				break;
+			}
+			case(GameMsg::Server_BattleEnded): {
+				int32_t id = 0;
+				msg >> id;
+				// The window stays open until the player has read the last messages and closes it.
+				if (battleScreen && battleScreen->ID() == id) battleScreen->BattleEnded();
+				std::cout << "=== Battle " << id << " is over ===\n";
+				break;
+			}
+			case(GameMsg::Server_BattleRejected): {
+				std::cout << "Battle request rejected: " << PopString(msg) << "\n";
+				break;
 			}
 
 			}
@@ -215,8 +304,17 @@ void Game::Update(float deltaTime) {
 		return;
 	}
 
+	// The player closed the battle window after the battle ended: back to the overworld.
+	if (battleScreen && battleScreen->Closed()) {
+		battleScreen.reset();
+		battleID = 0;
+		battleSide = 0;
+		battleOpponentID = 0;
+	}
+
 	// TO DO: THIS IS NOT GOOD WHEN YOU HAVE A BIG MAP!!!!!! Figure out a way to check the "tile" the player is standing on, once you implement a World/consolidate the map and stuff into one entity.
 	for (auto tile : game_objects) {
+		if (battleScreen) break; // no world interaction while battling
 		if (players[nPlayerID]->getX() == tile->getX() && players[nPlayerID]->getY() == tile->getY()) {
 			if (tile->checkEncounter()) {
 				// Send message to server requesting an encounter for the given tile
@@ -251,14 +349,20 @@ void Game::Render() {
 
 	for (auto it : players)
 		it.second->Render();
-	
+
+	// The battle window floats over the world.
+	if (battleScreen)
+		battleScreen->Render();
+
 	// okay the issue is that camera... figure out how to pupt game objects into the tilemap/world
 	SDL_RenderPresent(renderer);
 }
 
 void Game::Clean() {
-	SDL_DestroyWindow(window);
+	battleScreen.reset(); // frees its textures and fonts before the renderer and SDL_ttf go away
 	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	TTF_Quit();
 	SDL_Quit();
 	std::cout << "Game cleaned. So sanitary." << std::endl;
 }

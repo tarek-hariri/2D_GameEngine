@@ -3,8 +3,11 @@
 #include "SDL.h"
 #undef main
 #include "SDL_image.h"
+#include "SDL_ttf.h"
 #include <iostream>
+#include <memory>
 #include <unordered_map>
+#include "BattleScreen.h"
 #include "TileMap.h"
 #include "Settings.h"
 #include "../Client/PokemonClient.h"
@@ -32,7 +35,17 @@ public:
 private:
 	// Connects to server and initiailizes player
 	bool Connect();
-	
+
+	// Asks the server to start a battle with the nearest other player (B key).
+	void RequestBattle();
+
+	// The battle we're in, if any (battleID 0 = none). Set by the server's Server_InitializedBattle and
+	// cleared when the player closes the battle window. While it's open the overworld is locked.
+	int32_t battleID = 0;
+	uint8_t battleSide = 0; // 1 = we're "p1" in the battle log, 2 = "p2"
+	uint32_t battleOpponentID = 0;
+	std::unique_ptr<BattleScreen> battleScreen;
+
 
 	std::unordered_map<uint32_t, sPlayerDescription> queuedMovements;
 
