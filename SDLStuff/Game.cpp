@@ -344,9 +344,15 @@ void Game::Update(float deltaTime) {
 	}
 
 	// TO DO: THIS IS NOT GOOD WHEN YOU HAVE A BIG MAP!!!!!! Figure out a way to check the "tile" the player is standing on, once you implement a World/consolidate the map and stuff into one entity.
+	// Only once per tile stepped onto, not every frame we stand on it: the server disconnects clients that send
+	// more than 20 messages a second.
+	const int tileX = players[nPlayerID]->getX(), tileY = players[nPlayerID]->getY();
+	const bool newTile = tileX != encounterCheckedX || tileY != encounterCheckedY;
+	encounterCheckedX = tileX;
+	encounterCheckedY = tileY;
 	for (auto tile : game_objects) {
-		if (battleScreen) break; // no world interaction while battling
-		if (players[nPlayerID]->getX() == tile->getX() && players[nPlayerID]->getY() == tile->getY()) {
+		if (battleScreen || !newTile) break; // no world interaction while battling
+		if (tileX == tile->getX() && tileY == tile->getY()) {
 			if (tile->checkEncounter()) {
 				// Send message to server requesting an encounter for the given tile
 				olc::net::message<GameMsg> msg;

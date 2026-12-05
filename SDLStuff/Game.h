@@ -43,6 +43,8 @@ private:
 	void SendStep();
 	// The last tile we told the server we were on (or that it put us on). Steps are sent relative to it.
 	int reportedX = 0, reportedY = 0;
+	// The tile the encounter check last ran for, so it runs once per tile stepped onto.
+	int encounterCheckedX = -1, encounterCheckedY = -1;
 
 	// The battle we're in, if any (battleID 0 = none). Set by the server's Server_InitializedBattle and
 	// cleared when the player closes the battle window. While it's open the overworld is locked.

@@ -361,3 +361,5 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Test client build output (tools/testclient/build.bat) and test logs
+tools/testclient/build/

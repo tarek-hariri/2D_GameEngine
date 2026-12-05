@@ -35,6 +35,10 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
   verify it, and stop for review. No bulk rewrites, no drive-by refactors of working code.
 - **No AI slop.** No speculative abstractions, unused code, or "for later" scaffolding. Match the surrounding
   style. Comments explain *why*, not *what*. Small diffs.
+- **Every new or changed player action goes through `docs/SERVER_CHECKS.md`**: answer its checklist, add the
+  action and any new check to its tables, and test the malicious version. Keep that file current.
+- **Run `tools\run-server-checks.ps1` after any server or protocol change**; it must pass (see
+  `docs/SERVER_CHECKS.md`).
 - **Verify before calling it done.** Build Release|x64 and exercise the real thing (server + clients), not just
   "it compiles". Say plainly what wasn't tested.
 - **Git:** commit or push only when asked. Never add Claude as a co-author or any AI attribution.
@@ -85,3 +89,4 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
   as often as every 2 s), so a player can be dragged into battles repeatedly.
 - One V8 isolate on the main thread; scaling to ~1,000 battles will need sharding across worker isolates.
 - Teams are sample teams; there's no player-owned Pokemon or persistence yet.
+- Some checks in `docs/SERVER_CHECKS.md` are marked "(manual)": not yet covered by the automated suite.

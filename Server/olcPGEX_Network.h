@@ -572,7 +572,9 @@ namespace olc
 							else
 							{
 								// it doesn't, so add this bodyless message to the connections
-								// incoming message queue
+								// incoming message queue. The temporary message is reused, so drop the
+								// previous message's body first (otherwise it would arrive with this one).
+								m_msgTemporaryIn.body.clear();
 								AddToIncomingMessageQueue();
 							}
 						}
