@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// A small JSON reader: enough for Pokemon Showdown's |request| messages.
+// A small JSON reader: enough for Pokemon Showdown's |request| messages and Tiled maps.
 // Missing keys / out-of-range indexes give a null value instead of throwing, so lookups can be chained:
 //   json["side"]["pokemon"].at(0)["condition"].asString()
 class Json {

@@ -53,7 +53,10 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
   - `NetCommon.h`: message IDs and structs shared with the client. `PushString`/`PopString` for strings.
   - `SampleTeams.h`: placeholder Smogon teams until players own Pokemon.
   - `olcPGEX_Network.h`: networking (asio). Disconnects are reported as events (`CloseAndReport`).
-- `SDLStuff/`: the game client (SDL2). `BattleScreen.*` is the battle UI (Showdown protocol to readable
+- `Shared/`: code compiled into both the server and the game. `GameMap.h` loads Tiled maps and holds `TryStep`,
+  the one function that decides where a step ends up (the server decides with it, the game predicts with it).
+- `Maps/`: maps and tilesets made in Tiled (JSON). How to author them: `docs/MAPS.md`.
+- `SDLStuff/`: the game client (SDL2). `TileMap.*` draws the map. `BattleScreen.*` is the battle UI (Showdown protocol to readable
   text, menus); `TextRenderer.*` draws text with SDL_ttf; `Json.h` parses `|request|` messages.
 - `Client/`: client networking (`PokemonClient`).
 - `x64/Release/cobblemon-showdown/cobblemon-showdown/src`: the Showdown build the server loads (not in git).
@@ -66,8 +69,10 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
   `C:\SDL2-2.28.5`, SDL2_image at `C:\SDL2_image-2.8.1`, SDL2_ttf at `C:\SDL2_ttf-2.22.0`, asio at
   `C:\asio-1.18.0\include`.
 - `PreferredToolArchitecture=x64` is required: the 32-bit linker runs out of memory on `v8_monolith.lib`.
-- Post-build steps copy `icudtl.dat` (V8) and `SDL2_ttf.dll` + `SDLStuff\assets` next to the exes.
-- Run from `x64\Release`: `Server.exe` first, then `2D_GameEngine.exe`. Press B near another player to battle.
+- Post-build steps copy `icudtl.dat` (V8), `SDL2_ttf.dll` + `SDLStuff\assets`, and `Maps` (to `maps`) next to
+  the exes.
+- Run from `x64\Release`: `Server.exe` first (optional argument: a map file, default `maps/hub.tmj`), then
+  `2D_GameEngine.exe`. Press B near another player to battle.
 
 ## Decisions (and why)
 - **Embedded V8, not a Node subprocess:** one process, no IPC; mirrors Cobblemon embedding Showdown in GraalJS.
@@ -79,10 +84,20 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
   opponent's `|pp_update|` lines (they'd reveal the opponent's whole team and movesets).
 - **Disconnect = forfeit**, detected as an event from the network thread (not polled).
 - **Server warms Showdown up at startup**, so the first battle doesn't stall for seconds.
+- **Maps are made in Tiled; gameplay rules are tile properties.** Rules (what a cell does) are kept apart from
+  graphics (layers the game draws), and every rule goes through `TryStep`. New tile features (elevation,
+  bridges, ledges, encounters) are a property + a case in `TryStep` + a suite check; see the plan in
+  `docs/MAPS.md`. The loader rejects anything it doesn't understand.
+- **Islands are editable** (harvesting changes tiles, players place objects). Each island is the player's own
+  copy of a template; edits are predicted by the client and verified by the server, like movement. The design
+  is in `docs/MAPS.md` ("Editable maps"); map work must stay compatible with it.
 
 ## Known gaps (not yet handled)
-- Steps aren't checked against the map (bounds, walkable tiles): the server doesn't have the map yet
-  (each client generates its own in `TileMap`). Speed, direction and ownership are checked (`HandleStep`).
+- One map for everyone (the hub). No islands or map instances yet; positions don't say which map they're on.
+- The client trusts its own copy of the map files. A mismatched copy only causes position corrections (the
+  server decides), but there's no version check yet.
+- Encounters are still client-triggered (`Client_BeginEncounter`, from a hardcoded tall-grass tile) and the server
+  ignores them; they should become server-rolled from tile properties (`docs/MAPS.md`).
 - No turn/inactivity timer: a connected player who never chooses stalls their battle.
 - No cap on connections per IP: rate limits are per connection, so many connections multiply them.
 - Challenges need no consent: pressing B starts a battle with the target immediately (anyone within 3 tiles,

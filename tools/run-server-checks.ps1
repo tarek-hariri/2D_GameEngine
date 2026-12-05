@@ -23,7 +23,9 @@ if (-not (Test-Path $client)) { Write-Host "Test client build failed (run tools\
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 Write-Host "Starting a local server..."
-$server = Start-Process $serverExe -WorkingDirectory $gameDir -PassThru -WindowStyle Hidden `
+# The scenarios walk around a known test map, not the game's hub.
+$testMap = Join-Path $PSScriptRoot 'testclient\test-map.tmj'
+$server = Start-Process $serverExe -ArgumentList "`"$testMap`"" -WorkingDirectory $gameDir -PassThru -WindowStyle Hidden `
 	-RedirectStandardOutput "$logs\server.log" -RedirectStandardError "$logs\server.err"
 $deadline = (Get-Date).AddSeconds(30)
 while (-not (Get-NetTCPConnection -LocalPort 60000 -State Listen -ErrorAction SilentlyContinue | Where-Object OwningProcess -eq $server.Id)) {

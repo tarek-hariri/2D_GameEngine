@@ -111,8 +111,9 @@
     <PostBuildEvent>
       <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
 xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
 exit /b 0</Command>
-      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+      <Message>Copy SDL2_ttf.dll, new/updated assets (e.g. font.ttf) and the maps next to the game</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -137,8 +138,9 @@ exit /b 0</Command>
     <PostBuildEvent>
       <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
 xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
 exit /b 0</Command>
-      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+      <Message>Copy SDL2_ttf.dll, new/updated assets (e.g. font.ttf) and the maps next to the game</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -159,8 +161,9 @@ exit /b 0</Command>
     <PostBuildEvent>
       <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
 xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
 exit /b 0</Command>
-      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+      <Message>Copy SDL2_ttf.dll, new/updated assets (e.g. font.ttf) and the maps next to the game</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -185,8 +188,9 @@ exit /b 0</Command>
     <PostBuildEvent>
       <Command>copy /y "C:\SDL2_ttf-2.22.0\lib\x64\SDL2_ttf.dll" "$(OutDir)SDL2_ttf.dll" &gt;nul
 xcopy /y /d /s /i /q "$(ProjectDir)assets" "$(OutDir)assets" &gt;nul
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
 exit /b 0</Command>
-      <Message>Copy SDL2_ttf.dll and new/updated assets (e.g. font.ttf) next to the game</Message>
+      <Message>Copy SDL2_ttf.dll, new/updated assets (e.g. font.ttf) and the maps next to the game</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -210,16 +214,15 @@ exit /b 0</Command>
     <ClInclude Include="EncounterTile.h" />
     <ClInclude Include="Game.h" />
     <ClInclude Include="GameObject.h" />
-    <ClInclude Include="Json.h" />
+    <ClInclude Include="..\Shared\GameMap.h" />
+    <ClInclude Include="..\Shared\Json.h" />
     <ClInclude Include="PerlinNoise.hpp" />
     <ClInclude Include="PerlinNoiseGenerator.h" />
     <ClInclude Include="Player.h" />
     <ClInclude Include="Settings.h" />
     <ClInclude Include="TileMap.h" />
-    <ClInclude Include="TERRAIN.h" />
     <ClInclude Include="TextRenderer.h" />
     <ClInclude Include="TextureManager.h" />
-    <ClInclude Include="Tile.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

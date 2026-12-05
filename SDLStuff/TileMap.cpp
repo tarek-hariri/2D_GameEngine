@@ -1,95 +1,42 @@
 #include "TileMap.h"
+#include "TextureManager.h"
 
-
-TileMap::TileMap(int width, int height) {
-	this->width = width;
-	this->height = height;
-	tiles = std::vector<std::vector<Tile*>>(
-		width, std::vector<Tile*>(height, nullptr));
-	
-	PerlinNoiseGenerator heightGen;
-	PerlinNoiseGenerator moistureGen;
-	moistureGen.octaves = 10;
-	moistureGen.lacunarity = 1.2f;
-	moistureGen.persistance = 0.3f;
-	moistureGen.scale = 75;
-
-	std::vector<std::vector<float>> heightMap = heightGen.generateNoiseMap(true, MAP_SIZE, MAP_SIZE);
-	std::vector<std::vector<float>> moistureMap = moistureGen.generateNoiseMap(false, MAP_SIZE, MAP_SIZE);
-
-	generateMap(heightMap, moistureMap);
-
-	grass_1_texture = TextureManager::LoadTexture("assets/palletgrass.png");
-	water_texture = TextureManager::LoadTexture("assets/water.png");
-	
-	srcRect.x = 0;
-	srcRect.y = 0;
-	srcRect.w = TILE_SIZE;
-	srcRect.h = TILE_SIZE;
-
-	destRect.w = SCALED_TILE_SIZE;
-	destRect.h = SCALED_TILE_SIZE;
+bool TileMap::Load(const std::string& file, std::string& error) {
+	if (!map.Load(file, error)) return false;
+	if (map.TileWidth() != TILE_SIZE || map.TileHeight() != TILE_SIZE) {
+		error = "the game draws " + std::to_string(TILE_SIZE) + "px tiles";
+		return false;
+	}
+	for (const GameMap::Tileset& set : map.Tilesets()) {
+		SDL_Texture* texture = TextureManager::LoadTexture(set.image);
+		if (!texture) {
+			error = "can't load the tileset image " + set.image;
+			return false;
+		}
+		textures.push_back(texture);
+	}
+	return true;
 }
 
 void TileMap::Render(Camera* camera) {
-	for (int x = 0; x < width; x++) {
-		for (int y = 0; y < height; y++) {
-			destRect.x = camera->getWorldStartX() + x * SCALED_TILE_SIZE;
-			destRect.y = camera->getWorldStartY() + y * SCALED_TILE_SIZE;
-			switch (tiles[x][y]->getTerrain()) {
-				case GRASS_1:
-					TextureManager::Draw(grass_1_texture, srcRect, destRect);
-					break;
-				case WATER_1:
-					TextureManager::Draw(water_texture, srcRect, destRect);
-					break;
+	SDL_Rect srcRect{ 0, 0, TILE_SIZE, TILE_SIZE };
+	SDL_Rect destRect{ 0, 0, int(SCALED_TILE_SIZE), int(SCALED_TILE_SIZE) };
+	const std::vector<GameMap::Tileset>& tilesets = map.Tilesets();
+
+	// Layers in Tiled's order: bottom to top.
+	for (const GameMap::TileLayer& layer : map.Layers()) {
+		for (int y = 0; y < map.Height(); y++) {
+			for (int x = 0; x < map.Width(); x++) {
+				const uint32_t gid = layer.gids[size_t(y) * map.Width() + x];
+				const GameMap::Tileset* set = map.TilesetFor(gid);
+				if (!set) continue; // no tile here
+				const uint32_t tile = gid - set->firstGid;
+				srcRect.x = set->margin + int(tile % set->columns) * (TILE_SIZE + set->spacing);
+				srcRect.y = set->margin + int(tile / set->columns) * (TILE_SIZE + set->spacing);
+				destRect.x = int(camera->getWorldStartX() + x * SCALED_TILE_SIZE);
+				destRect.y = int(camera->getWorldStartY() + y * SCALED_TILE_SIZE);
+				TextureManager::Draw(textures[set - tilesets.data()], srcRect, destRect);
 			}
 		}
 	}
 }
-
-void TileMap::generateMap(std::vector<std::vector<float>>& heightMap, const std::vector<std::vector<float>>& moistureMap) {
-	// Could check if heightMap and moistureMap are same dimensions... if you're a PUSSY! (I am lazy and will pay for this later)
-
-	float islandMax = FLT_MIN;
-	float islandMin = FLT_MAX;
-
-	for (int x = 0; x < this->width; x++) {
-		for (int y = 0; y < this->height; y++) {
-			float sample = heightMap[x][y];
-
-			islandMin = sample < islandMin ? sample : islandMin;
-			islandMax = sample > islandMax ? sample : islandMax;
-		}
-	}
-
-	for (int x = 0; x < this->width; x++) {
-		for (int y = 0; y < this->height; y++) {
-			heightMap[x][y] = PerlinNoiseGenerator::inverseLerp(islandMin, islandMax, heightMap[x][y]);
-
-			if (heightMap[x][y] >= .5) {
-				tiles[x][y] = new Tile(TERRAIN::GRASS_1);
-			}
-			else {
-				tiles[x][y] = new Tile(TERRAIN::WATER_1);
-			}
-		}
-	}
-
-}
-
-
-
-
-Tile* TileMap::getTile(int x, int y) {
-	return tiles.at(x).at(y);
-}
-
-int TileMap::getWidth() {
-	return width;
-}
-
-int TileMap::getHeight() {
-	return height;
-}
-

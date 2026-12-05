@@ -8,6 +8,7 @@
 
 #include "NetCommon.h"
 #include "ShowdownService.h"
+#include "../Shared/GameMap.h"
 
 
 
@@ -20,7 +21,7 @@ public:
 	//   battle action, so this only trips on floods.
 	static constexpr olc::net::connection_limits CLIENT_LIMITS{ 1024, 20.0, 40.0 };
 
-	PokemonServer(uint16_t nPort) : olc::net::server_interface<GameMsg>(nPort, CLIENT_LIMITS) {
+	PokemonServer(uint16_t nPort, GameMap world) : olc::net::server_interface<GameMsg>(nPort, CLIENT_LIMITS), map(std::move(world)) {
 		showdown.onBattleOutput = [this](int battleID, const std::string& output) { OnBattleOutput(battleID, output); };
 		WarmUpBattles();
 	}
@@ -78,6 +79,7 @@ private:
 	void SendBattleText(uint32_t playerID, int battleID, const std::string& text);
 	void SendToPlayer(uint32_t playerID, const olc::net::message<GameMsg>& msg);
 
+	GameMap map; // the one map everyone is on, until there are islands
 	ShowdownService showdown;
 	std::unordered_map<int, ActiveBattle> battles;
 	std::unordered_map<uint32_t, int> playerBattles; // player ID -> the battle they're in

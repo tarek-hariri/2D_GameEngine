@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "TextureManager.h"
 
 // f is [0,1] that describes the progress of the movement between a and b
 double lerp(double a, double b, double f)
@@ -75,23 +76,16 @@ bool Player::Move(int dx, int dy)
 		this->facing = DIRECTION::NORTH;
 	}
 
-	int newX= getX() + dx;
-	int newY = getY() + dy;
-
-
-	// Bounds checking 
-	// TODO: consolidate checks (may not be desirable if diagonal motion implemented)
-	if (!(newX > -1 && newX < tileMap->getWidth())) {
-		return false;
-	}
-	if (!(newY > -1 && newY < tileMap->getHeight())) {
+	// The same rule the server applies, so a step we take is a step the server accepts.
+	const StepResult step = TryStep(tileMap->Map(), getX(), getY(), dx, dy);
+	if (!step.moved) {
 		return false;
 	}
 
-	InitializeMove(dx, dy);
+	InitializeMove(step.x - getX(), step.y - getY());
 
-	setX(newX);
-	setY(newY);
+	setX(step.x);
+	setY(step.y);
 
 	return true;
 }

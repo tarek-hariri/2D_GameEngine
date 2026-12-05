@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "Json.h"
+#include "../Shared/Json.h"
 #include "TextRenderer.h"
 
 // The battle window. It's fed this player's battle messages from the server (Pokemon Showdown protocol

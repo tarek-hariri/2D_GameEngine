@@ -44,6 +44,8 @@ Answer each one for the new client message. "Not applicable" is a fine answer; "
 | Register once per connection | `Client_RegisterWithServer` | Re-register to teleport to spawn | `register-only-once` |
 | Movement: one-tile step requests, server owns positions, ID from connection | `HandleStep` | Teleporting, moving other players | `malformed-client-sent-position` |
 | Walking speed: 1 step / 0.25 s, burst 3; refused = position correction | `HandleStep` (`StepBudget`) | Speed hacks | `speed-limit-burst`, `walking-speed-accepted`, `invalid-direction-corrected` |
+| Steps follow the map: not off its edge, not onto blocked tiles; refused = position correction | `HandleStep` → `TryStep` (`Shared/GameMap.h`) | Walking through water/walls, leaving the map | `blocked-tile-corrected`, `map-edge-corrected` |
+| Players spawn at the map's spawn point | `Client_RegisterWithServer` | Spawning on a blocked tile (the map loader refuses such maps) | `blocked-tile-corrected` |
 | No movement while in a battle | `HandleStep` | Walking away mid-battle | (manual) |
 | Unknown player IDs ignored (client) | `Game::Update` (`Game_UpdatePlayer`) | Null-pointer crash on bad updates | (manual) |
 | Battle request: valid opponent, not self, neither in a battle | `StartBattle` | Invalid or double battles | (manual) |
@@ -58,7 +60,7 @@ Answer each one for the new client message. "Not applicable" is a fine answer; "
 | Client message | Layout | Registered | State | Values | Rate | Notes |
 |---|---|---|---|---|---|---|
 | `Client_RegisterWithServer` | empty | once only | | | budget | |
-| `Client_Step` | 1 byte | yes | not in battle | direction 0-3 | 1 per 0.25 s | no map check yet (bounds/walkable) |
+| `Client_Step` | 1 byte | yes | not in battle | direction 0-3; `TryStep` on the map | 1 per 0.25 s | |
 | `Client_BeginBattle` | `uint32` | via roster | neither in battle | opponent exists, not self | 1 start per 2 s | **no consent, no range check yet** |
 | `Client_MakeMove` | string | in a battle | awaited choice / made (undo) | whitelist | budget | |
 | `Client_BeginEncounter` | empty | | | | budget | ignored for now |
@@ -70,7 +72,8 @@ Answer each one for the new client message. "Not applicable" is a fine answer; "
 powershell -ExecutionPolicy Bypass -File tools\run-server-checks.ps1
 ```
 
-Builds the headless test client (`tools/testclient`), starts a local `x64\Release\Server.exe`, runs every
+Builds the headless test client (`tools/testclient`), starts a local `x64\Release\Server.exe` on the test map
+(`tools/testclient/test-map.tmj`, whose layout the movement checks rely on), runs every
 scenario, and prints PASS/FAIL per check (exit code 0 = all passed). Logs go to `tools/testclient/build/logs`.
 It refuses to run if anything is already on port 60000: the scenarios are malicious, and one once crashed a
 real session. Build the server (Release|x64) first.

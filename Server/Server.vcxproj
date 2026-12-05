@@ -145,8 +145,10 @@
       <AdditionalLibraryDirectories>C:\v8\v8\out.gn\x64.release\obj;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"</Command>
-      <Message>Copy V8's ICU data (icudtl.dat) next to Server.exe</Message>
+      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
+exit /b 0</Command>
+      <Message>Copy V8's ICU data (icudtl.dat) and the maps next to Server.exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -170,8 +172,10 @@
       <AdditionalLibraryDirectories>C:\v8\v8\out.gn\x64.release\obj;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"</Command>
-      <Message>Copy V8's ICU data (icudtl.dat) next to Server.exe</Message>
+      <Command>if not exist "$(OutDir)icudtl.dat" copy /y "C:\v8\v8\out.gn\x64.release\icudtl.dat" "$(OutDir)icudtl.dat"
+xcopy /y /d /s /i /q "$(ProjectDir)..\Maps" "$(OutDir)maps" &gt;nul
+exit /b 0</Command>
+      <Message>Copy V8's ICU data (icudtl.dat) and the maps next to Server.exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -183,6 +187,8 @@
     <ClInclude Include="PokemonServer.h" />
     <ClInclude Include="SampleTeams.h" />
     <ClInclude Include="ShowdownService.h" />
+    <ClInclude Include="..\Shared\GameMap.h" />
+    <ClInclude Include="..\Shared\Json.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Pokemon.cpp" />

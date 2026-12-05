@@ -50,6 +50,7 @@ public:
 	std::set<uint32_t> others;
 	int assignedIDs = 0;
 	int corrections = 0;
+	sPlayerDescription lastCorrection{};      // where the last Server_CorrectPosition put us
 	std::vector<sPlayerDescription> updates;  // Game_UpdatePlayer received
 	std::vector<std::string> rejections;      // Server_BattleRejected reasons
 	int battlesStarted = 0;
@@ -117,7 +118,7 @@ private:
 			case GameMsg::Game_AddPlayer: { sPlayerDescription d; msg >> d; if (d.nUniqueID != me) others.insert(d.nUniqueID); break; }
 			case GameMsg::Game_RemovePlayer: { uint32_t id = 0; msg >> id; others.erase(id); break; }
 			case GameMsg::Game_UpdatePlayer: { sPlayerDescription d; msg >> d; updates.push_back(d); break; }
-			case GameMsg::Server_CorrectPosition: corrections++; break;
+			case GameMsg::Server_CorrectPosition: msg >> lastCorrection; corrections++; break;
 			case GameMsg::Server_BattleRejected: rejections.push_back(PopString(msg)); break;
 			case GameMsg::Server_InitializedBattle: {
 				sBattleInfo info;
@@ -270,6 +271,28 @@ void Movement() {
 			s.Wait(0.3);
 		}
 		Report("walking-speed-accepted", s.corrections == 0 && s.Connected(), std::to_string(s.corrections) + " of 10 steps corrected (expected 0)");
+	}
+	{ // The map refuses steps onto blocked tiles and off its edge. The suite's server runs test-map.tmj:
+	  // grass with water down the west column, spawn at (1,1).
+		Session s;
+		auto at = [&] { return std::to_string(s.lastCorrection.xPos) + "," + std::to_string(s.lastCorrection.yPos); };
+		bool intoWater = false, offEdge = false;
+		std::string intoWaterDetails = "couldn't connect", offEdgeDetails = "couldn't connect";
+		if (s.Open()) {
+			s.Step(uint8_t(StepDirection::West)); // (0,1) is water
+			s.WaitUntil(1.0, [&] { return s.corrections >= 1; });
+			intoWater = s.corrections == 1 && s.lastCorrection.xPos == 1 && s.lastCorrection.yPos == 1;
+			intoWaterDetails = std::to_string(s.corrections) + " corrections, sent back to " + at() + " (expected 1, to 1,1)";
+
+			s.Step(uint8_t(StepDirection::North)); // (1,0): allowed
+			s.Step(uint8_t(StepDirection::North)); // (1,-1): off the map
+			s.WaitUntil(1.0, [&] { return s.corrections >= 2; });
+			s.Wait(0.3);
+			offEdge = s.corrections == 2 && s.lastCorrection.xPos == 1 && s.lastCorrection.yPos == 0;
+			offEdgeDetails = std::to_string(s.corrections - 1) + " corrections, sent back to " + at() + " (expected 1, to 1,0)";
+		}
+		Report("blocked-tile-corrected", intoWater && s.Connected(), intoWaterDetails);
+		Report("map-edge-corrected", offEdge && s.Connected(), offEdgeDetails);
 	}
 	{ // A message without a body right after one with a body (olc used to hand it the previous message's body,
 	  // which then failed the layout check).

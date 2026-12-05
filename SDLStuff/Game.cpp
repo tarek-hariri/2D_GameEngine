@@ -50,7 +50,14 @@ bool Game::init(const char* title, int xpos, int ypos, int width, int height, bo
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
 	std::cout << "Renderer created!" << std::endl;
 
-	
+	// The same map file the server loads: it checks our steps against it.
+	tileMap = new TileMap;
+	std::string mapError;
+	if (!tileMap->Load("maps/hub.tmj", mapError)) {
+		std::cout << "Can't load the map: " << mapError << std::endl;
+		return false;
+	}
+
 	if (!Connect()) {
 		std::cout << "Could not connect." << std::endl;
 		return false;
@@ -58,7 +65,6 @@ bool Game::init(const char* title, int xpos, int ypos, int width, int height, bo
 	std::cout << "Connected to server!" << std::endl;
 
 	queuedMovements = std::unordered_map<uint32_t, sPlayerDescription>();
-	tileMap = new TileMap(MAP_SIZE, MAP_SIZE);
 	isRunning = true; // tentatively
 
 	game_objects.push_back(new EncounterTile("assets/tallgrass.png", 2, 3, 16, 16));

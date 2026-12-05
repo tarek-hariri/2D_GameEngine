@@ -63,8 +63,7 @@ void PokemonServer::OnMessage(std::shared_ptr<olc::net::connection<GameMsg>> cli
 		// Once per connection: registering again would reset the player to the spawn point (a free teleport).
 		if (playerRoster.contains(client->GetID())) break;
 
-		// Set player's initial position to 0,0
-		sPlayerDescription desc = sPlayerDescription{ client->GetID(), 0, 0 };
+		sPlayerDescription desc = sPlayerDescription{ client->GetID(), map.SpawnX(), map.SpawnY() };
 		playerRoster.insert_or_assign(desc.nUniqueID, desc);
 
 		olc::net::message<GameMsg> msgSendID;
@@ -140,7 +139,12 @@ void PokemonServer::HandleStep(std::shared_ptr<olc::net::connection<GameMsg>> cl
 		allowed = budget.credit >= 1.0;
 		if (allowed) budget.credit -= 1.0;
 	}
-	// TODO when the server owns the map: also refuse steps off the map or onto unwalkable tiles.
+	// The map decides where the step ends up (or that it can't happen): off the edge, onto a blocked tile.
+	StepResult step;
+	if (allowed) {
+		step = TryStep(map, position.xPos, position.yPos, dx, dy);
+		allowed = step.moved;
+	}
 
 	olc::net::message<GameMsg> msg;
 	if (!allowed) {
@@ -149,8 +153,8 @@ void PokemonServer::HandleStep(std::shared_ptr<olc::net::connection<GameMsg>> cl
 		SendToPlayer(playerID, msg);
 		return;
 	}
-	position.xPos += dx;
-	position.yPos += dy;
+	position.xPos = step.x;
+	position.yPos = step.y;
 	msg.header.id = GameMsg::Game_UpdatePlayer;
 	msg << position;
 	MessageAllClients(msg, client);
@@ -407,8 +411,18 @@ void PokemonServer::OnClientDisconnect(std::shared_ptr<olc::net::connection<Game
 }
 
 
-int main() {
-	PokemonServer server(60000);
+// usage: Server.exe [map.tmj]   (default maps/hub.tmj; the check suite passes its own test map)
+int main(int argc, char** argv) {
+	const std::string mapFile = argc > 1 ? argv[1] : "maps/hub.tmj";
+	GameMap map;
+	std::string error;
+	if (!map.Load(mapFile, error)) {
+		std::cout << "Can't load the map " << mapFile << ": " << error << std::endl;
+		return 1;
+	}
+	std::cout << "Loaded " << mapFile << " (" << map.Width() << "x" << map.Height() << ")" << std::endl;
+
+	PokemonServer server(60000, std::move(map));
 	server.Start();
 
 	// Sleeps until there's something to do: a message, or a "disconnected" notice from the network thread

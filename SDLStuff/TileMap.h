@@ -1,31 +1,22 @@
 #pragma once
 
-#include "Game.h"
-#include "Tile.h"
-#include  "TextureManager.h"
-#include "PerlinNoiseGenerator.h"
-#include "Settings.h"
+#include "SDL.h"
+#include <string>
 #include <vector>
 #include "Camera.h"
+#include "../Shared/GameMap.h"
 
-
+// Draws a map made in Tiled. What the tiles do (blocking, ...) is in the GameMap, which the server loads too.
 class TileMap {
 public:
-	TileMap(int width, int height);
+	// Loads the map and its tileset images. False, with the reason in `error`, if anything is missing.
+	bool Load(const std::string& file, std::string& error);
 
 	void Render(Camera* camera);
 
-	Tile* getTile(int x, int y);
-	int getWidth();
-	int getHeight();
-	
+	const GameMap& Map() const { return map; }
+
 private:
-	SDL_Rect srcRect, destRect;
-
-	void generateMap(std::vector<std::vector<float>>& heightMap, const std::vector<std::vector<float>>& moistureMap);
-
-	std::vector<std::vector<Tile*>> tiles;
-	int width, height;
-	SDL_Texture* grass_1_texture; // GROSS, GROSS, GROSS!!!
-	SDL_Texture* water_texture;   // seriously, this is yucky. Figure out a better way to load and store these (at least don't hard code it mane)
+	GameMap map;
+	std::vector<SDL_Texture*> textures; // one per tileset, in map.Tilesets() order
 };
