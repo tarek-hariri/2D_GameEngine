@@ -363,3 +363,6 @@ MigrationBackup/
 FodyWeavers.xsd
 # Test client build output (tools/testclient/build.bat) and test logs
 tools/testclient/build/
+
+# Pokemon Showdown sprites (hundreds of MB): not in git. See CLAUDE.md, "Build and run".
+SDLStuff/assets/sprites/

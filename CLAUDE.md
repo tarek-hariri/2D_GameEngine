@@ -56,7 +56,10 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
 - `Shared/`: code compiled into both the server and the game. `GameMap.h` loads Tiled maps and holds `TryStep`,
   the one function that decides where a step ends up (the server decides with it, the game predicts with it).
 - `Maps/`: maps and tilesets made in Tiled (JSON). How to author them: `docs/MAPS.md`.
-- `SDLStuff/`: the game client (SDL2). `TileMap.*` draws the map. `BattleScreen.*` is the battle UI (Showdown protocol to readable
+- `SDLStuff/`: the game client (SDL2). `TileMap.*` draws the map. Battle sprites are Showdown's, in
+  `SDLStuff/assets/sprites/`: animated `gen5ani*` where it exists, else the still `gen5*` PNGs, the same
+  fallback Showdown uses (many newer Pokemon have no gen5ani sprite, or no animated back sprite).
+  `AnimatedSprite.*` plays them. `BattleScreen.*` is the battle UI (Showdown protocol to readable
   text, menus); `TextRenderer.*` draws text with SDL_ttf; `Json.h` parses `|request|` messages.
 - `Client/`: client networking (`PokemonClient`).
 - `x64/Release/cobblemon-showdown/cobblemon-showdown/src`: the Showdown build the server loads (not in git).
@@ -68,6 +71,9 @@ Battles run on Pokemon Showdown (the Cobblemon fork, `cobblemon-showdown`) embed
 - Dependencies (outside the repo): V8 13.0 monolith at `C:\v8\v8` (`out.gn\x64.release`), SDL2 at
   `C:\SDL2-2.28.5`, SDL2_image at `C:\SDL2_image-2.8.1`, SDL2_ttf at `C:\SDL2_ttf-2.22.0`, asio at
   `C:\asio-1.18.0\include`.
+- Pokemon sprites aren't in git (too big): copy Showdown's sprite folders (https://play.pokemonshowdown.com/sprites/)
+  `gen5ani`, `gen5ani-back`, `gen5ani-shiny`, `gen5ani-back-shiny`, `gen5`, `gen5-back`, `gen5-shiny`,
+  `gen5-back-shiny` into `SDLStuff/assets/sprites/`. Without them battles show names instead of sprites.
 - `PreferredToolArchitecture=x64` is required: the 32-bit linker runs out of memory on `v8_monolith.lib`.
 - Post-build steps copy `icudtl.dat` (V8), `SDL2_ttf.dll` + `SDLStuff\assets`, and `Maps` (to `maps`) next to
   the exes.

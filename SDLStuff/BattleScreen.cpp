@@ -1,7 +1,9 @@
 #include "BattleScreen.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iostream>
 #include <unordered_map>
 
 #include "Settings.h"
@@ -13,14 +15,27 @@ constexpr const char* FONT_PATH = "assets/font.ttf";
 constexpr int TEXT_SIZE = 24;
 constexpr int SMALL_SIZE = 16;
 
-constexpr int WIN_W = 560, WIN_H = 470;
+constexpr int WIN_W = 744, WIN_H = 616;
 constexpr int WIN_X = (DISPLAY_WIDTH - WIN_W) / 2, WIN_Y = (DISPLAY_HEIGHT - WIN_H) / 2;
 constexpr int PAD = 12;
 const SDL_Rect WINDOW{ WIN_X, WIN_Y, WIN_W, WIN_H };
-const SDL_Rect OPP_BOX{ WIN_X + PAD, WIN_Y + 40, 300, 66 };
-const SDL_Rect MY_BOX{ WIN_X + WIN_W - PAD - 300, WIN_Y + 114, 300, 76 };
-const SDL_Rect MSG_BOX{ WIN_X + PAD, WIN_Y + 200, WIN_W - 2 * PAD, 84 };
-const SDL_Rect MENU_AREA{ WIN_X + PAD, WIN_Y + 294, WIN_W - 2 * PAD, 164 };
+// The battle scene on top (like the games: the opponent far right, your Pokemon near left, cut off by the
+// text box), then the message box and the menu.
+const SDL_Rect SCENE{ WIN_X + PAD, WIN_Y + 28, WIN_W - 2 * PAD, 320 };
+const SDL_Rect OPP_BOX{ SCENE.x + 16, SCENE.y + 16, 300, 66 };
+const SDL_Rect MY_BOX{ SCENE.x + SCENE.w - 16 - 300, SCENE.y + SCENE.h - 16 - 76, 300, 76 };
+const SDL_Rect MSG_BOX{ WIN_X + PAD, SCENE.y + SCENE.h + 8, WIN_W - 2 * PAD, 80 };
+const SDL_Rect MENU_AREA{ WIN_X + PAD, MSG_BOX.y + MSG_BOX.h + 8, WIN_W - 2 * PAD, 164 };
+
+// Pokemon sprites: Showdown's animated gen5ani set, or its still gen5 set for Pokemon gen5ani doesn't have
+// (assets/sprites/gen5ani*, gen5*). Drawn at the overworld's pixel scale, centred on these points as Showdown
+// centres them.
+constexpr int SPRITE_SCALE = 2;
+constexpr const char* SPRITE_DIR = "assets/sprites/";
+const SDL_Point OPP_PLATFORM{ SCENE.x + 540, SCENE.y + 196 };
+const SDL_Point MY_PLATFORM{ SCENE.x + 190, SCENE.y + SCENE.h - 12 };
+const SDL_Point OPP_SPRITE{ OPP_PLATFORM.x, OPP_PLATFORM.y - 76 };
+const SDL_Point MY_SPRITE{ MY_PLATFORM.x, MY_PLATFORM.y - 64 };
 
 constexpr SDL_Color WINDOW_FILL{ 18, 22, 34, 220 }; // slightly see-through
 constexpr SDL_Color WINDOW_BORDER{ 232, 232, 240, 255 };
@@ -91,6 +106,31 @@ std::string Upper(std::string s) {
 std::string Capitalize(std::string s) {
 	if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = char(s[0] - 'a' + 'A');
 	return s;
+}
+
+// Showdown's sprite file name for a species: "Rotom-Wash" -> "rotom-wash", "Mr. Mime" -> "mrmime",
+// "Urshifu-Rapid-Strike" -> "urshifu-rapidstrike". The name is the species up to the first hyphen, then the
+// forme, except for species whose own name has a hyphen.
+std::string SpriteID(std::string species) {
+	auto toID = [](const std::string& s) {
+		std::string id;
+		for (unsigned char c : s) {
+			if (c >= 'A' && c <= 'Z') id += char(c - 'A' + 'a');
+			else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) id += char(c);
+		}
+		return id;
+	};
+	for (size_t at; (at = species.find("\xC3\xA9")) != std::string::npos;) species.replace(at, 2, "e"); // Flabébé
+
+	static const char* hyphenated[] = { "Ho-Oh", "Porygon-Z", "Jangmo-o", "Hakamo-o", "Kommo-o", "Nidoran-F",
+	                                    "Nidoran-M", "Ting-Lu", "Chien-Pao", "Wo-Chien", "Chi-Yu" };
+	size_t baseLength = species.find('-');
+	for (const char* name : hyphenated) {
+		const size_t length = std::char_traits<char>::length(name);
+		if (StartsWith(species, name) && (species.size() == length || species[length] == '-')) baseLength = length;
+	}
+	if (baseLength == std::string::npos || baseLength >= species.size()) return toID(species);
+	return toID(species.substr(0, baseLength)) + "-" + toID(species.substr(baseLength + 1));
 }
 
 // "move: Taunt" -> "Taunt", "item: Life Orb" -> "Life Orb", "ability: Levitate" -> "Levitate"
@@ -213,9 +253,11 @@ void BattleScreen::ParseDetails(const std::string& details, Mon& mon) {
 	mon.species = Trim(parts[0]);
 	mon.level = 100;
 	mon.gender.clear();
+	mon.shiny = false;
 	for (size_t i = 1; i < parts.size(); i++) {
 		const std::string p = Trim(parts[i]);
 		if (p == "M" || p == "F") mon.gender = p;
+		else if (p == "shiny") mon.shiny = true;
 		else if (p.size() > 1 && p[0] == 'L' && std::all_of(p.begin() + 1, p.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) mon.level = std::atoi(p.c_str() + 1);
 		else if (StartsWith(p, "tera:")) mon.teraType = p.substr(5);
 	}
@@ -820,6 +862,65 @@ void BattleScreen::HandleEvent(const SDL_Event& event) {
 }
 
 // ---- drawing --------------------------------------------------------------------------
+
+// The Pokemon's sprite, best first: shiny before not (it matters in play), animated before still, female
+// ("-f") before the regular one when the file exists. nullptr if there's no sprite for it at all.
+const AnimatedSprite* BattleScreen::SpriteFor(const Mon& mon, bool back) {
+	const std::string id = SpriteID(mon.species);
+	const std::string key = id + (back ? " back" : "") + (mon.shiny ? " shiny" : "") + (mon.gender == "F" ? " F" : "");
+	if (const auto chosen = spriteChoice.find(key); chosen != spriteChoice.end()) return chosen->second;
+
+	std::vector<std::string> candidates;
+	for (const bool shiny : { true, false }) {
+		if (shiny && !mon.shiny) continue;
+		for (const char* set : { "gen5ani", "gen5" }) {
+			const std::string folder = SPRITE_DIR + std::string(set) + (back ? "-back" : "") + (shiny ? "-shiny" : "");
+			const std::string extension = set == std::string("gen5ani") ? ".gif" : ".png";
+			if (mon.gender == "F") candidates.push_back(folder + "/" + id + "-f" + extension);
+			candidates.push_back(folder + "/" + id + extension);
+		}
+	}
+	const AnimatedSprite* found = nullptr;
+	for (const std::string& path : candidates) {
+		auto file = spriteFiles.find(path);
+		if (file == spriteFiles.end()) file = spriteFiles.emplace(path, AnimatedSprite::Load(renderer, path)).first;
+		if ((found = file->second.get())) break;
+	}
+	if (!found) std::cout << "No sprite for " << mon.species << ": expected " << candidates.back() << "\n";
+	spriteChoice[key] = found;
+	return found;
+}
+
+// Placeholder backdrop until there's a shared UI style: sky, ground, and a platform under each Pokemon.
+void BattleScreen::DrawScene() {
+	const int horizon = SCENE.y + 110;
+	Fill(renderer, { SCENE.x, SCENE.y, SCENE.w, horizon - SCENE.y }, { 168, 208, 232, 255 });
+	Fill(renderer, { SCENE.x, horizon, SCENE.w, SCENE.y + SCENE.h - horizon }, { 200, 224, 168, 255 });
+	auto platform = [&](SDL_Point c, int rx, int ry) {
+		for (int dy = -ry; dy <= ry; dy++) {
+			const int half = static_cast<int>(rx * std::sqrt(1.0 - double(dy * dy) / (ry * ry)));
+			const SDL_Color color = dy < -ry / 3 ? SDL_Color{ 168, 200, 128, 255 } : SDL_Color{ 144, 184, 104, 255 };
+			SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+			SDL_RenderDrawLine(renderer, c.x - half, c.y + dy, c.x + half, c.y + dy);
+		}
+	};
+	platform(OPP_PLATFORM, 130, 30);
+	platform(MY_PLATFORM, 170, 34);
+
+	// Sprites stay inside the scene: a big back sprite is cut off by the text box, as in the games.
+	SDL_RenderSetClipRect(renderer, &SCENE);
+	for (int side : { 1 - mySide, mySide }) {
+		const Side& s = sides[side];
+		if (!s.hasActive || s.active.fainted) continue;
+		const bool back = side == mySide;
+		const SDL_Point at = back ? MY_SPRITE : OPP_SPRITE;
+		if (const AnimatedSprite* sprite = SpriteFor(s.active, back)) sprite->Draw(renderer, at.x, at.y, SPRITE_SCALE);
+		else small.Draw(s.active.species, at.x - small.Width(s.active.species) / 2, at.y, GREY, SHADOW);
+	}
+	SDL_RenderSetClipRect(renderer, nullptr);
+	Outline(renderer, SCENE, PANEL_BORDER);
+}
+
 void BattleScreen::DrawPanel(const SDL_Rect& rect, SDL_Color fill, SDL_Color border) {
 	Fill(renderer, rect, fill);
 	Outline(renderer, rect, border);
@@ -997,15 +1098,16 @@ void BattleScreen::Render() {
 	Outline(renderer, WINDOW, WINDOW_BORDER, 2);
 
 	// (No square brackets in UI text: this font draws '[' and ']' as the GBA "PK"/"MN" symbols.)
-	small.Draw("BATTLE vs " + Upper(OpponentName()), WIN_X + PAD, WIN_Y + 12, WHITE, SHADOW);
+	small.Draw("BATTLE vs " + Upper(OpponentName()), WIN_X + PAD, WIN_Y + 8, WHITE, SHADOW);
 	std::string right = showLog ? "Tab: Battle" : "Tab: Log";
 	if (turn > 0) right = "Turn " + std::to_string(turn) + "    " + right;
-	small.Draw(right, WIN_X + WIN_W - PAD - small.Width(right), WIN_Y + 12, GREY, SHADOW);
+	small.Draw(right, WIN_X + WIN_W - PAD - small.Width(right), WIN_Y + 8, GREY, SHADOW);
 
 	if (showLog) {
 		DrawLog();
 	}
 	else {
+		DrawScene();
 		DrawSideBox(1 - mySide, OPP_BOX);
 		DrawSideBox(mySide, MY_BOX);
 		DrawMessageBox();

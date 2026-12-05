@@ -5,10 +5,12 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "../Shared/Json.h"
+#include "AnimatedSprite.h"
 #include "TextRenderer.h"
 
 // The battle window. It's fed this player's battle messages from the server (Pokemon Showdown protocol
@@ -39,6 +41,7 @@ private:
 		std::string gender;  // "M", "F" or ""
 		std::string status;  // "par", "brn", "psn", "tox", "slp", "frz" or ""
 		std::string teraType;
+		bool shiny = false;
 		int level = 100;
 		int hp = 0, maxhp = 0; // the opponent's are percentages (maxhp 100)
 		bool fainted = false;
@@ -105,6 +108,8 @@ private:
 	std::string Prompt() const;
 
 	// Drawing
+	const AnimatedSprite* SpriteFor(const Mon& mon, bool back);
+	void DrawScene();
 	void DrawPanel(const SDL_Rect& rect, SDL_Color fill, SDL_Color border);
 	void DrawSideBox(int side, const SDL_Rect& box);
 	void DrawHpBar(int x, int y, int w, int h, int hp, int maxhp);
@@ -141,6 +146,10 @@ private:
 
 	bool ended = false, closed = false, tie = false;
 	std::string winner;
+
+	// Loaded sprite files by path (nullptr: missing), and which one each Pokemon look resolved to.
+	std::map<std::string, std::unique_ptr<AnimatedSprite>> spriteFiles;
+	std::map<std::string, const AnimatedSprite*> spriteChoice;
 
 	std::vector<std::string> rawLog;
 	bool showLog = false;

@@ -194,6 +194,7 @@ exit /b 0</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="AnimatedSprite.cpp" />
     <ClCompile Include="AnimationSet.cpp" />
     <ClCompile Include="BattleScreen.cpp" />
     <ClCompile Include="EncounterTile.cpp" />
@@ -207,6 +208,7 @@ exit /b 0</Command>
     <ClCompile Include="TextureManager.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="AnimatedSprite.h" />
     <ClInclude Include="AnimationSet.h" />
     <ClInclude Include="BattleScreen.h" />
     <ClInclude Include="Camera.h" />
