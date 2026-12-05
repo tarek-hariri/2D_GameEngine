@@ -58,6 +58,7 @@
 
 #pragma once 
 
+#include <atomic>
 #include <memory>
 #include <thread>
 #include <mutex>
@@ -155,6 +156,15 @@ namespace olc
 				// Check that the type of the data being pushed is trivially copyable
 				static_assert(std::is_standard_layout<DataType>::value, "Data is too complex to be pulled from vector");
 
+				// A body too short for this type would make the read below go outside the buffer (and resize
+				// the vector to a huge size). Give back an empty value instead. Servers should still check a
+				// message's size before reading it; this only stops a missed check from corrupting memory.
+				if (msg.body.size() < sizeof(DataType))
+				{
+					data = DataType{};
+					return msg;
+				}
+
 				// Cache the location towards the end of the vector where the pulled data starts
 				size_t i = msg.body.size() - sizeof(DataType);
 
@@ -181,11 +191,25 @@ namespace olc
 		template <typename T>
 		class connection;
 
+		// What a server accepts from each client before disconnecting it. The defaults are unlimited.
+		struct connection_limits
+		{
+			// Largest message body. Checked against the header before anything is allocated.
+			uint32_t maxBodySize = UINT32_MAX;
+			// Message rate: a token bucket refilled at messagesPerSecond, holding up to messageBurst.
+			// 0 = no limit.
+			double messagesPerSecond = 0;
+			double messageBurst = 0;
+		};
+
 		template <typename T>
 		struct owned_message
 		{
 			std::shared_ptr<connection<T>> remote = nullptr;
 			message<T> msg;
+			// Not a message: `remote`'s connection has closed. Lets the server react to a disconnect
+			// when it happens instead of only when a later send to that client fails.
+			bool disconnected = false;
 
 			// Again, a friendly string maker
 			friend std::ostream& operator<<(std::ostream& os, const owned_message<T>& msg)
@@ -315,8 +339,11 @@ namespace olc
 		public:
 			// Constructor: Specify Owner, connect to context, transfer the socket
 			//				Provide reference to incoming message queue
-			connection(owner parent, asio::io_context& asioContext, asio::ip::tcp::socket socket, tsqueue<owned_message<T>>& qIn)
-				: m_asioContext(asioContext), m_socket(std::move(socket)), m_qMessagesIn(qIn)
+			//				limits: what's accepted from the other end before disconnecting it
+			connection(owner parent, asio::io_context& asioContext, asio::ip::tcp::socket socket, tsqueue<owned_message<T>>& qIn,
+				connection_limits limits = {})
+				: m_asioContext(asioContext), m_socket(std::move(socket)), m_qMessagesIn(qIn), m_limits(limits),
+				  m_dMessageTokens(limits.messageBurst), m_tLastRefill(std::chrono::steady_clock::now())
 			{
 				m_nOwnerType = parent;
 
@@ -476,7 +503,7 @@ namespace olc
 							// socket. When a future attempt to write to this client fails due
 							// to the closed socket, it will be tidied up.
 							std::cout << "[" << id << "] Write Header Fail.\n";
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -507,7 +534,7 @@ namespace olc
 						{
 							// Sending failed, see WriteHeader() equivalent for description :P
 							std::cout << "[" << id << "] Write Body Fail.\n";
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -527,7 +554,15 @@ namespace olc
 						{
 							// A complete message header has been read, check if this message
 							// has a body to follow...
-							if (m_msgTemporaryIn.header.size > 0)
+							if (m_msgTemporaryIn.header.size > m_limits.maxBodySize)
+							{
+								// The size comes from the remote end. Allocating whatever it claims would let one
+								// client make us reserve gigabytes, so drop the connection before allocating.
+								std::cout << "[" << id << "] Message too large (" << m_msgTemporaryIn.header.size
+								          << " bytes, limit " << m_limits.maxBodySize << "), disconnecting\n";
+								CloseAndReport();
+							}
+							else if (m_msgTemporaryIn.header.size > 0)
 							{
 								// ...it does, so allocate enough space in the messages' body
 								// vector, and issue asio with the task to read the body.
@@ -546,7 +581,7 @@ namespace olc
 							// Reading form the client went wrong, most likely a disconnect
 							// has occurred. Close the socket and let the system tidy it up later.
 							std::cout << "[" << id << "] Read Header Fail.\n";
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -570,7 +605,7 @@ namespace olc
 						{
 							// As above!
 							std::cout << "[" << id << "] Read Body Fail.\n";
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -598,7 +633,7 @@ namespace olc
 						}
 						else
 						{
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -628,7 +663,7 @@ namespace olc
 								{
 									// Client gave incorrect data, so disconnect
 									std::cout << "Client Disconnected (Fail Validation)" << std::endl;
-									m_socket.close();
+									CloseAndReport();
 								}
 							}
 							else
@@ -644,7 +679,7 @@ namespace olc
 						{
 							// Some biggerfailure occured
 							std::cout << "Client Disconnected (ReadValidation)" << std::endl;
-							m_socket.close();
+							CloseAndReport();
 						}
 					});
 			}
@@ -652,6 +687,24 @@ namespace olc
 			// Once a full message is received, add it to the incoming queue
 			void AddToIncomingMessageQueue()
 			{
+				// Rate limit, checked here on the network thread so a flood never reaches the server's queue.
+				// Each message spends a token; tokens come back at messagesPerSecond, up to messageBurst.
+				if (m_limits.messagesPerSecond > 0)
+				{
+					const auto now = std::chrono::steady_clock::now();
+					const double elapsed = std::chrono::duration<double>(now - m_tLastRefill).count();
+					m_tLastRefill = now;
+					m_dMessageTokens = std::min(m_limits.messageBurst, m_dMessageTokens + elapsed * m_limits.messagesPerSecond);
+					if (m_dMessageTokens < 1.0)
+					{
+						std::cout << "[" << id << "] Sending too fast (over " << m_limits.messagesPerSecond
+						          << " messages/s), disconnecting\n";
+						CloseAndReport();
+						return;
+					}
+					m_dMessageTokens -= 1.0;
+				}
+
 				// Shove it in queue, converting it to an "owned message", by initialising
 				// with the a shared pointer from this connection object
 				if (m_nOwnerType == owner::server)
@@ -663,6 +716,21 @@ namespace olc
 				// wil just sit and wait for bytes to arrive, and the message construction
 				// process repeats itself. Clever huh?
 				ReadHeader();
+			}
+
+			// The connection has failed (client quit, network error, bad handshake): close the socket and, on the
+			// server, queue one "disconnected" notice so the server hears about it straight away. Runs on the
+			// asio thread; the notice wakes the server's Update() like a message would.
+			void CloseAndReport()
+			{
+				m_socket.close();
+				if (m_nOwnerType == owner::server && !m_bDisconnectReported.exchange(true))
+				{
+					owned_message<T> notice;
+					notice.remote = this->shared_from_this();
+					notice.disconnected = true;
+					m_qMessagesIn.push_back(notice);
+				}
 			}
 
 		protected:
@@ -685,6 +753,14 @@ namespace olc
 
 			// The "owner" decides how some of the connection behaves
 			owner m_nOwnerType = owner::server;
+
+			// Set once the server has been told this connection closed (see CloseAndReport)
+			std::atomic<bool> m_bDisconnectReported = false;
+
+			// What's accepted from the other end (see connection_limits), and the rate limit's state
+			connection_limits m_limits;
+			double m_dMessageTokens = 0;
+			std::chrono::steady_clock::time_point m_tLastRefill;
 
 			// Handshake Validation			
 			uint64_t m_nHandshakeOut = 0;
@@ -801,9 +877,11 @@ namespace olc
 		class server_interface
 		{
 		public:
-			// Create a server, ready to listen on specified port
-			server_interface(uint16_t port)
-				: m_asioAcceptor(m_asioContext, asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port))
+			// Create a server, ready to listen on specified port. clientLimits: what each client may send
+			// (message size and rate) before it's disconnected.
+			server_interface(uint16_t port, connection_limits clientLimits = {})
+				: m_asioAcceptor(m_asioContext, asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port)),
+				  m_clientLimits(clientLimits)
 			{
 
 			}
@@ -871,7 +949,7 @@ namespace olc
 							// Create a new connection to handle this client 
 							std::shared_ptr<connection<T>> newconn =
 								std::make_shared<connection<T>>(connection<T>::owner::server,
-									m_asioContext, std::move(socket), m_qMessagesIn);
+									m_asioContext, std::move(socket), m_qMessagesIn, m_clientLimits);
 
 
 
@@ -979,8 +1057,24 @@ namespace olc
 					// Grab the front message
 					auto msg = m_qMessagesIn.pop_front();
 
-					// Pass to message handler
-					OnMessage(msg.remote, msg.msg);
+					if (msg.disconnected)
+					{
+						// A connection closed (see connection::CloseAndReport). It may already be gone if a
+						// failed send noticed first (MessageClient/MessageAllClients), so only handle it once.
+						auto it = std::find(m_deqConnections.begin(), m_deqConnections.end(), msg.remote);
+						if (it != m_deqConnections.end())
+						{
+							OnClientDisconnect(msg.remote);
+							// Look it up again: the handler may have changed the deque.
+							it = std::find(m_deqConnections.begin(), m_deqConnections.end(), msg.remote);
+							if (it != m_deqConnections.end()) m_deqConnections.erase(it);
+						}
+					}
+					else
+					{
+						// Pass to message handler
+						OnMessage(msg.remote, msg.msg);
+					}
 
 					nMessageCount++;
 				}
@@ -1032,6 +1126,9 @@ namespace olc
 
 			// Clients will be identified in the "wider system" via an ID
 			uint32_t nIDCounter = 10000;
+
+			// What each client may send (see constructor)
+			connection_limits m_clientLimits;
 		};
 	}
 }

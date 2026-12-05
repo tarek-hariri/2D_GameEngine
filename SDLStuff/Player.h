@@ -19,6 +19,9 @@ public:
 	bool getExecutedQueuedMove();
 	void resetExecutedQueuedMove();
 
+	// Puts the player on a tile instantly, cancelling any walk in progress or queued (server corrections).
+	void SnapTo(int x, int y);
+
 private:
 	void InitializeMove(int dx, int dy);
 	void FinishMove();

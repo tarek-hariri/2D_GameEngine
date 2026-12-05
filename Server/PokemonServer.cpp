@@ -1,26 +1,67 @@
 #include "PokemonServer.h"
 #include "SampleTeams.h"
 
+#include <algorithm>
 #include <chrono>
 #include <regex>
 
 
 
-void PokemonServer::OnMessage(std::shared_ptr<olc::net::connection<GameMsg>> client, olc::net::message<GameMsg>& msg){
+// Tells everyone about players who have left (collected in garbageIDs by OnClientDisconnect, which can run
+// in the middle of MessageAllClients() and so can't broadcast itself).
+void PokemonServer::AnnounceRemovedPlayers() {
 	if (!garbageIDs.empty()) {
-		for (auto pid : garbageIDs) {
+		const std::vector<uint32_t> removed = std::move(garbageIDs);
+		garbageIDs.clear();
+		for (auto pid : removed) {
 			olc::net::message<GameMsg> msg;
 			msg.header.id = GameMsg::Game_RemovePlayer;
 			msg << pid;
 			std::cout << "Removing " << pid << "\n";
 			MessageAllClients(msg);
 		}
-		garbageIDs.clear();
 	}
-	
-	
+}
+
+// Whether a message from a client has exactly the layout its type should have. Only these message types may
+// come from clients at all.
+static bool IsWellFormedClientMessage(const olc::net::message<GameMsg>& msg) {
+	const size_t size = msg.body.size();
+	switch (msg.header.id) {
+	case GameMsg::Client_RegisterWithServer:
+	case GameMsg::Client_UnregisterWithServer:
+	case GameMsg::Client_BeginEncounter:
+		return size == 0;
+	case GameMsg::Client_BeginBattle:
+		return size == sizeof(uint32_t);
+	case GameMsg::Client_Step:
+		return size == sizeof(uint8_t);
+	case GameMsg::Client_MakeMove: { // a string: its bytes, then a uint32_t length (see PushString)
+		uint32_t length = 0;
+		if (size < sizeof(length)) return false;
+		std::memcpy(&length, msg.body.data() + size - sizeof(length), sizeof(length));
+		return length == size - sizeof(length);
+	}
+	default:
+		return false;
+	}
+}
+
+void PokemonServer::OnMessage(std::shared_ptr<olc::net::connection<GameMsg>> client, olc::net::message<GameMsg>& msg){
+	// Check the layout before anything reads it: reading a field from a body that's too short reads outside
+	// the buffer. A well-behaved client never sends a malformed or server-only message, so this one is broken
+	// or malicious: drop it and disconnect (which goes through OnClientDisconnect, forfeiting any battle).
+	if (!IsWellFormedClientMessage(msg)) {
+		std::cout << "[" << client->GetID() << "] Malformed message (type " << static_cast<uint32_t>(msg.header.id)
+		          << ", " << msg.body.size() << " bytes), disconnecting" << std::endl;
+		client->Disconnect();
+		return;
+	}
+
 	switch (msg.header.id) {
 	case GameMsg::Client_RegisterWithServer: {
+		// Once per connection: registering again would reset the player to the spawn point (a free teleport).
+		if (playerRoster.contains(client->GetID())) break;
 
 		// Set player's initial position to 0,0
 		sPlayerDescription desc = sPlayerDescription{ client->GetID(), 0, 0 };
@@ -48,8 +89,10 @@ void PokemonServer::OnMessage(std::shared_ptr<olc::net::connection<GameMsg>> cli
 	case GameMsg::Client_UnregisterWithServer: {
 		break;
 	}
-	case GameMsg::Game_UpdatePlayer:{
-		MessageAllClients(msg, client);
+	case GameMsg::Client_Step: {
+		uint8_t direction = 0;
+		msg >> direction;
+		HandleStep(client, direction);
 		break;
 	}
 	case GameMsg::Client_BeginEncounter:{
@@ -73,11 +116,53 @@ void PokemonServer::OnMessage(std::shared_ptr<olc::net::connection<GameMsg>> cli
 }
 
 
+// The client walks immediately and asks the server to confirm each one-tile step. The server's position is the
+// real one: an accepted step is sent to everyone else; a refused one sends the mover back to the server's tile.
+void PokemonServer::HandleStep(std::shared_ptr<olc::net::connection<GameMsg>> client, uint8_t direction) {
+	// The client animates one tile per 0.3 s. The server allows one per 0.25 s, plus a burst of a few steps,
+	// so network jitter (steps arriving bunched together) never refuses a legitimate player.
+	constexpr double SECONDS_PER_STEP = 0.25;
+	constexpr double MAX_STEP_BURST = 3.0;
+
+	const uint32_t playerID = client->GetID();
+	const auto player = playerRoster.find(playerID);
+	if (player == playerRoster.end()) return; // not registered yet
+	sPlayerDescription& position = player->second;
+
+	int dx = 0, dy = 0;
+	bool allowed = StepDelta(direction, dx, dy) && !playerBattles.contains(playerID);
+	if (allowed) {
+		StepBudget& budget = stepBudgets.try_emplace(playerID, StepBudget{ MAX_STEP_BURST }).first->second;
+		const auto now = std::chrono::steady_clock::now();
+		const double earned = std::chrono::duration<double>(now - budget.lastStep).count() / SECONDS_PER_STEP;
+		budget.credit = std::min(MAX_STEP_BURST, budget.credit + earned);
+		budget.lastStep = now;
+		allowed = budget.credit >= 1.0;
+		if (allowed) budget.credit -= 1.0;
+	}
+	// TODO when the server owns the map: also refuse steps off the map or onto unwalkable tiles.
+
+	olc::net::message<GameMsg> msg;
+	if (!allowed) {
+		msg.header.id = GameMsg::Server_CorrectPosition;
+		msg << position;
+		SendToPlayer(playerID, msg);
+		return;
+	}
+	position.xPos += dx;
+	position.yPos += dy;
+	msg.header.id = GameMsg::Game_UpdatePlayer;
+	msg << position;
+	MessageAllClients(msg, client);
+}
+
 void PokemonServer::MakeBattleChoice(uint32_t playerID, const std::string& choice) {
 	const auto inBattle = playerBattles.find(playerID);
 	if (inBattle == playerBattles.end()) return;
 	const int battleID = inBattle->second;
-	const std::string side = battles[battleID].players[0] == playerID ? "p1" : "p2";
+	ActiveBattle& battle = battles[battleID];
+	const int sideIndex = battle.players[0] == playerID ? 0 : 1;
+	const std::string side = sideIndex == 0 ? "p1" : "p2";
 
 	if (choice == "forfeit") {
 		std::cout << "[battle " << battleID << "] Player " << playerID << " forfeited\n";
@@ -91,6 +176,19 @@ void PokemonServer::MakeBattleChoice(uint32_t playerID, const std::string& choic
 	if (!std::regex_match(choice, validChoice)) {
 		std::cout << "[battle " << battleID << "] Ignoring invalid choice from player " << playerID << "\n";
 		return;
+	}
+
+	// Only pass on what Showdown is waiting for; anything else (repeats, spam) is dropped here for free.
+	// The state changes before sending: once both sides have chosen, the turn runs inside sendToShowdown and
+	// the next request (which sets it again) arrives before it returns.
+	ChoiceState& state = battle.choice[sideIndex];
+	if (choice == "undo") {
+		if (state != ChoiceState::Made) return;
+		state = ChoiceState::Awaited;
+	}
+	else {
+		if (state != ChoiceState::Awaited) return;
+		state = ChoiceState::Made;
 	}
 	// Showdown replies with the turn's events once both sides have chosen, or "|error|..." to this player.
 	showdown.sendToShowdown(battleID, { ">" + side + " " + choice });
@@ -129,6 +227,15 @@ void PokemonServer::StartBattle(uint32_t challengerID, uint32_t opponentID) {
 	if (!playerRoster.contains(opponentID)) return reject("that player isn't here");
 	if (playerBattles.contains(challengerID)) return reject("you're already in a battle");
 	if (playerBattles.contains(opponentID)) return reject("they're already in a battle");
+
+	// Starting a battle is the most expensive thing a client can ask for (two teams imported, a simulator battle
+	// created), so each player can start at most one every couple of seconds.
+	constexpr auto BATTLE_START_COOLDOWN = std::chrono::seconds(2);
+	const auto now = std::chrono::steady_clock::now();
+	if (const auto last = lastBattleStart.find(challengerID); last != lastBattleStart.end() && now - last->second < BATTLE_START_COOLDOWN) {
+		return reject("you're starting battles too quickly");
+	}
+	lastBattleStart[challengerID] = now;
 
 	// Until players have their own Pokemon, each side gets a random Smogon sample team.
 	std::uniform_int_distribution<size_t> pickTeam(0, kSampleTeams.size() - 1);
@@ -213,7 +320,22 @@ void PokemonServer::OnBattleOutput(int battleID, const std::string& output) {
 	else if (type == "sideupdate") {
 		const size_t sideEnd = body.find('\n');
 		if (sideEnd == 2 && body[0] == 'p' && (body[1] == '1' || body[1] == '2')) {
-			SendBattleText(battle.players[body[1] - '1'], battleID, body.substr(sideEnd + 1));
+			const int sideIndex = body[1] - '1';
+			const std::string text = body.substr(sideEnd + 1);
+			// Keep track of whether Showdown is waiting for this player's choice (see MakeBattleChoice).
+			ChoiceState& state = found->second.choice[sideIndex];
+			for (size_t start = 0; start < text.size();) {
+				const size_t end = std::min(text.find('\n', start), text.size());
+				const std::string_view line(text.data() + start, end - start);
+				if (line.starts_with("|request|")) {
+					state = line.find("\"wait\":true") == std::string_view::npos ? ChoiceState::Awaited : ChoiceState::NotNeeded;
+				}
+				else if (line.starts_with("|error|")) {
+					state = ChoiceState::Awaited; // a rejected choice leaves the request open
+				}
+				start = end + 1;
+			}
+			SendBattleText(battle.players[sideIndex], battleID, text);
 		}
 	}
 	else if (type == "end") {
@@ -261,8 +383,11 @@ void PokemonServer::OnClientDisconnect(std::shared_ptr<olc::net::connection<Game
 		// Leaving mid-battle forfeits it. Showdown then sends the |win| update and "end" (which calls FinishBattle()).
 		if (const auto inBattle = playerBattles.find(client->GetID()); inBattle != playerBattles.end()) {
 			const int battleID = inBattle->second;
-			const int side = battles[battleID].players[0] == client->GetID() ? 1 : 2;
-			std::cout << "[battle " << battleID << "] Player " << client->GetID() << " left, forfeiting\n";
+			const ActiveBattle& battle = battles[battleID];
+			const int side = battle.players[0] == client->GetID() ? 1 : 2;
+			std::cout << "[battle " << battleID << "] Player " << client->GetID() << " left, forfeiting" << std::endl;
+			// Shown to the opponent just before Showdown's "Player X won the battle!".
+			SendBattleText(battle.players[side == 1 ? 1 : 0], battleID, "|message|Player " + std::to_string(client->GetID()) + " left the battle.");
 			showdown.sendToShowdown(battleID, { ">forcelose p" + std::to_string(side) });
 			FinishBattle(battleID); // no-op if "end" already did it
 		}
@@ -274,6 +399,8 @@ void PokemonServer::OnClientDisconnect(std::shared_ptr<olc::net::connection<Game
 			auto& pd = playerRoster[client->GetID()];
 			std::cout << "[UNGRACEFUL REMOVAL]:" + std::to_string(pd.nUniqueID) + "\n";
 			playerRoster.erase(client->GetID());
+			stepBudgets.erase(client->GetID());
+			lastBattleStart.erase(client->GetID());
 			garbageIDs.push_back(client->GetID());
 		}
 	}
@@ -284,8 +411,11 @@ int main() {
 	PokemonServer server(60000);
 	server.Start();
 
+	// Sleeps until there's something to do: a message, or a "disconnected" notice from the network thread
+	// (olcPGEX_Network's CloseAndReport), so a player quitting mid-battle forfeits immediately at no idle cost.
 	while (1) {
 		server.Update(-1, true);
+		server.AnnounceRemovedPlayers();
 		server.UpdateBattles();
 	}
 

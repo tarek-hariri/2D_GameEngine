@@ -15,7 +15,7 @@ enum class GameMsg : uint32_t {
 
 	Game_AddPlayer,
 	Game_RemovePlayer,
-	Game_UpdatePlayer,
+	Game_UpdatePlayer,        // server -> clients: sPlayerDescription, a player's position after an accepted step
 
 	Client_BeginEncounter,
 	Client_BeginBattle,       // client -> server: uint32_t ID of the player to battle
@@ -25,7 +25,24 @@ enum class GameMsg : uint32_t {
 	Server_BattleMessage,     // server -> one player: int32_t battle ID, then a string of Showdown protocol lines for that player
 	Server_BattleEnded,       // server -> both players: int32_t battle ID
 	Server_BattleRejected,    // server -> challenger: string reason
+
+	Client_Step,              // client -> server: uint8_t StepDirection, a request to move one tile
+	Server_CorrectPosition,   // server -> the mover: sPlayerDescription, a step was refused, snap back to this tile
 };
+
+// Movement is requested one tile at a time; the server owns positions and decides whether a step happens.
+enum class StepDirection : uint8_t { North, East, South, West };
+
+// Tile offset for a direction byte received off the network. False if it isn't a valid direction.
+inline bool StepDelta(uint8_t direction, int& dx, int& dy) {
+	switch (static_cast<StepDirection>(direction)) {
+	case StepDirection::North: dx = 0; dy = -1; return true;
+	case StepDirection::East: dx = 1; dy = 0; return true;
+	case StepDirection::South: dx = 0; dy = 1; return true;
+	case StepDirection::West: dx = -1; dy = 0; return true;
+	default: return false;
+	}
+}
 
 struct sPlayerDescription {
 	uint32_t nUniqueID;
@@ -50,7 +67,7 @@ inline void PushString(olc::net::message<GameMsg>& msg, const std::string& s) {
 
 inline std::string PopString(olc::net::message<GameMsg>& msg) {
 	uint32_t length = 0;
-	msg >> length;
+	msg >> length; // 0 if the body is too short (see message::operator>>)
 	if (length > msg.body.size()) length = static_cast<uint32_t>(msg.body.size()); // malformed message
 	const size_t start = msg.body.size() - length;
 	std::string s(reinterpret_cast<const char*>(msg.body.data() + start), length);

@@ -175,28 +175,38 @@ void Game::HandleEvents() {
 	
 
 
-	if (moving) {
-		olc::net::message<GameMsg> msg;
-		msg.header.id = GameMsg::Game_UpdatePlayer;
-
-		sPlayerDescription desc = sPlayerDescription{ nPlayerID, players[nPlayerID]->getX(), players[nPlayerID]->getY() };
-		msg << desc;
-
-		client.Send(msg);
-	}
-
-	// If a queued move was executed for this player-controlled character
-	else if (players[nPlayerID]->getExecutedQueuedMove()){
-		olc::net::message<GameMsg> msg;
-		msg.header.id = GameMsg::Game_UpdatePlayer;
-
-		sPlayerDescription desc = sPlayerDescription{ nPlayerID, players[nPlayerID]->getX(), players[nPlayerID]->getY() };
-		msg << desc;
-
-		client.Send(msg);
+	// A step started this frame, either from a key press or a queued move that just ran.
+	if (moving || players[nPlayerID]->getExecutedQueuedMove()) {
 		players[nPlayerID]->resetExecutedQueuedMove();
+		SendStep();
 	}
-	
+
+}
+
+// Asks the server to confirm the step the player just started. The player walks right away; if the server
+// refuses, Server_CorrectPosition puts them back on the server's tile.
+void Game::SendStep() {
+	Player* me = players[nPlayerID];
+	const int dx = me->getX() - reportedX;
+	const int dy = me->getY() - reportedY;
+	StepDirection direction;
+	if (dx == 0 && dy == -1) direction = StepDirection::North;
+	else if (dx == 1 && dy == 0) direction = StepDirection::East;
+	else if (dx == 0 && dy == 1) direction = StepDirection::South;
+	else if (dx == -1 && dy == 0) direction = StepDirection::West;
+	else {
+		// Not a one-tile step: nothing moved (e.g. a queued step that was blocked), or we're out of step with
+		// what we told the server. Either way, go back to the last tile the server knows about.
+		if (dx != 0 || dy != 0) me->SnapTo(reportedX, reportedY);
+		return;
+	}
+	reportedX = me->getX();
+	reportedY = me->getY();
+
+	olc::net::message<GameMsg> msg;
+	msg.header.id = GameMsg::Client_Step;
+	msg << static_cast<uint8_t>(direction);
+	client.Send(msg);
 }
 
 void Game::Update(float deltaTime) {
@@ -227,8 +237,12 @@ void Game::Update(float deltaTime) {
 
 				players.insert_or_assign(desc.nUniqueID, new Player(std::string("assets/redsinglesprite.png"), desc.xPos, desc.yPos, tileMap, 16, 24, &queuedMovements, desc.nUniqueID, std::string("assets/red_sprites/")));
 
+				if (desc.nUniqueID == nPlayerID) {
+					reportedX = desc.xPos; // the server placed us here
+					reportedY = desc.yPos;
+				}
 				if (waitingForConnection && desc.nUniqueID == nPlayerID) {
-					// Our player is in! 
+					// Our player is in!
 					// If you were waiting to render the world or something until you were in, do that here.
 					waitingForConnection = false;
 				}
@@ -245,16 +259,33 @@ void Game::Update(float deltaTime) {
 				sPlayerDescription desc;
 				msg >> desc;
 
+				// Only other players: we move ourselves locally. Ignore IDs we don't know (players[] would
+				// create a null entry and crash).
+				const auto other = players.find(desc.nUniqueID);
+				if (other == players.end() || desc.nUniqueID == nPlayerID) break;
+
 				// Move player (process server input)
-				int currentX = players[desc.nUniqueID]->getX();
-				int currentY = players[desc.nUniqueID]->getY();
-				bool test = players[desc.nUniqueID]->Move(desc.xPos - currentX, desc.yPos - currentY);
+				int currentX = other->second->getX();
+				int currentY = other->second->getY();
+				bool test = other->second->Move(desc.xPos - currentX, desc.yPos - currentY);
 				
 				// Player still finishing previous movement, can't process update yet so let's store it and execute it when we can
 				// queuedMovement holds the latest movement update for each player, so if one is already stored it will overwrite it (although you really shouldn't get that congested)
 				if (!test) {
 					queuedMovements.insert_or_assign(desc.nUniqueID, desc);
 				}
+				break;
+			}
+			case(GameMsg::Server_CorrectPosition): {
+				// The server refused a step: go back to where it says we are.
+				sPlayerDescription desc;
+				msg >> desc;
+				const auto me = players.find(nPlayerID);
+				if (me == players.end()) break;
+				me->second->SnapTo(desc.xPos, desc.yPos);
+				reportedX = desc.xPos;
+				reportedY = desc.yPos;
+				std::cout << "Server corrected our position to (" << desc.xPos << ", " << desc.yPos << ")" << std::endl;
 				break;
 			}
 			case(GameMsg::Server_InitializedBattle): {

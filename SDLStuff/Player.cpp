@@ -137,6 +137,18 @@ void Player::resetExecutedQueuedMove(){
 	executedQueuedMove = false;
 }
 
+void Player::SnapTo(int x, int y) {
+	state = PLAYER_STATE::STANDING;
+	animTimer = 0;
+	walkTimer = 0;
+	setX(x);
+	setY(y);
+	setWorldX(static_cast<float>(x));
+	setWorldY(static_cast<float>(y));
+	queuedMovements->erase(nUniqueID);
+	executedQueuedMove = false;
+}
+
 void Player::InitializeMove(int dx, int dy){
 	this->srcX = getX();
 	this->srcY = getY();

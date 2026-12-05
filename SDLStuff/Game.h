@@ -39,6 +39,11 @@ private:
 	// Asks the server to start a battle with the nearest other player (B key).
 	void RequestBattle();
 
+	// Asks the server to confirm the one-tile step the player just started.
+	void SendStep();
+	// The last tile we told the server we were on (or that it put us on). Steps are sent relative to it.
+	int reportedX = 0, reportedY = 0;
+
 	// The battle we're in, if any (battleID 0 = none). Set by the server's Server_InitializedBattle and
 	// cleared when the player closes the battle window. While it's open the overworld is locked.
 	int32_t battleID = 0;
